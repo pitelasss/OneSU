@@ -1,0 +1,45 @@
+name: Publish manager APK
+
+# pitelasss fork: after a successful "Build Manager" run on dev, put the signed manager APK
+# on the "apk" branch, so it can be downloaded without unzipping a GitHub artifact.
+
+on:
+  workflow_run:
+    workflows: ["Build Manager"]
+    types: [completed]
+    branches: [dev]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download manager artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: manager
+          path: artifact
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push APK to the apk branch
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          mkdir out
+          find artifact -name '*.apk' -exec cp {} out/ \;
+          ls -l out
+          test -n "$(ls out)"
+          cd out
+          sha256sum *.apk > SHA256SUMS
+          git init -q
+          git checkout -q -b apk
+          git add .
+          git -c user.name=github-actions -c user.email=actions@github.com commit -q -m "manager apk from run $RUN (${SHA:0:7})"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" apk
